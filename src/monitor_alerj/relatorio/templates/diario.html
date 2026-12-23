@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor ALERJ · {{ hoje }}</title>
+<style>
+  :root { --fg:#1f2328; --muted:#59636e; --line:#d1d9e0; --bg:#fff; --soft:#f6f8fa;
+          --alta:#b42318; --atencao:#b54708; --info:#175cd3; --ok:#067647; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg:#e6edf3; --muted:#9198a1; --line:#3d444d; --bg:#0d1117; --soft:#151b23;
+            --alta:#f97066; --atencao:#fdb022; --info:#84adff; --ok:#47cd89; } }
+  * { box-sizing: border-box; }
+  body { font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--fg); background: var(--bg);
+         max-width: 1200px; margin: 0 auto; padding: 24px; }
+  h1 { font-size: 22px; margin: 0 0 4px; } h2 { font-size: 17px; margin: 32px 0 8px; }
+  .muted { color: var(--muted); } .small { font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; background: var(--soft); position: sticky; top: 0; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  .sev { display: inline-block; padding: 0 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid currentColor; }
+  .sev.alta { color: var(--alta); } .sev.atencao { color: var(--atencao); } .sev.info { color: var(--info); }
+  .st-ok { color: var(--ok); } .st-erro { color: var(--alta); font-weight: 600; }
+  .aviso { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 16px 0; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 16px 0; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  .card .v { font-size: 24px; font-weight: 600; } .card .l { color: var(--muted); font-size: 12px; }
+  details summary { cursor: pointer; color: var(--muted); }
+</style>
+</head>
+<body>
+<h1>Monitor ALERJ</h1>
+<div class="muted">Relatório de {{ hoje }} · gerado em {{ gerado_em }} (UTC) · exploração completa: <code>monitor-alerj painel</code></div>
+
+<div class="aviso small">
+  Alertas são <b>indícios para verificação</b>, gerados por regras automáticas sobre dados públicos.
+  Não indicam irregularidade por si só: homônimos, defasagem entre fontes e erros de cadastro acontecem.
+  Confira a evidência na fonte original antes de qualquer uso.
+</div>
+
+{% set altas = alertas_novos | selectattr('severidade','equalto','alta') | list %}
+<div class="cards">
+  <div class="card"><div class="v">{{ alertas_novos|length }}</div><div class="l">alertas novos (últimas 24 h)</div></div>
+  <div class="card"><div class="v" style="color:var(--alta)">{{ altas|length }}</div><div class="l">novos de severidade alta (24 h)</div></div>
+  <div class="card"><div class="v">{{ deputados|length }}</div><div class="l">deputados em exercício</div></div>
+  <div class="card"><div class="v">{{ coletas|selectattr('status','equalto','erro')|list|length }} / {{ coletas|length }}</div><div class="l">fontes com erro na última coleta</div></div>
+</div>
+
+<h2>Alertas novos (últimas 24 h)</h2>
+{% if alertas_novos %}
+<table>
+  <tr><th>Sev.</th><th>Deputado</th><th>Alerta</th><th>Detalhe</th></tr>
+  {% for a in alertas_novos %}
+  <tr><td><span class="sev {{ a.severidade }}">{{ a.severidade }}</span></td>
+      <td>{{ a.deputado or '-' }}{% if a.partido %} <span class="muted">({{ a.partido }})</span>{% endif %}</td>
+      <td>{{ a.titulo }}<div class="muted small">{{ a.regra }}</div></td>
+      <td class="small">{{ a.detalhe }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">Nenhum alerta novo nas últimas 24 horas.</p>{% endif %}
+
+<h2>Alertas por regra (acumulado, sem descartados)</h2>
+<table>
+  <tr><th>Regra</th><th>Sev.</th><th class="n">Total</th><th class="n">Ainda não analisados</th></tr>
+  {% for r in alertas_por_regra %}
+  <tr><td>{{ r.regra }}</td><td><span class="sev {{ r.severidade }}">{{ r.severidade }}</span></td><td class="n">{{ r.n }}</td><td class="n">{{ r.novos }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Deputados em exercício</h2>
+<table>
+  <tr><th>Deputado</th><th class="n">Emendas no ano</th><th class="n">Valor</th><th class="n">Pago</th>
+      <th class="n">Projetos</th><th class="n">Leis</th><th class="n">Req. info</th><th class="n">Faltas no ano</th>
+      <th class="n">Servidores</th><th class="n">Alertas alta</th><th class="n">Atenção</th></tr>
+  {% for d in deputados %}
+  <tr><td>{{ d.nome }} <span class="muted">{{ d.partido or '' }}</span></td>
+      <td class="n">{{ d.emendas_ano or 0 }}</td><td class="n">{{ d.valor_ano|brl }}</td><td class="n">{{ d.pago_ano|brl }}</td>
+      <td class="n">{{ d.projetos }}</td><td class="n">{{ d.leis }}</td><td class="n">{{ d.req_info }}</td>
+      <td class="n">{{ d.faltas_ano or 0 }}</td><td class="n">{{ d.servidores }}</td>
+      <td class="n" {% if d.alertas_alta %}style="color:var(--alta);font-weight:600"{% endif %}>{{ d.alertas_alta }}</td>
+      <td class="n">{{ d.alertas_atencao }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Próximas pautas do plenário</h2>
+{% if pauta %}
+<table>
+  <tr><th>Data</th><th>#</th><th>Proposição</th><th>Autoria</th><th>Fase</th><th>Ementa</th></tr>
+  {% for p in pauta %}
+  <tr><td>{{ p.data }}</td><td class="n">{{ p.ordem }}</td>
+      <td>{{ p.tipo_prop or '' }} {% if p.numero %}{{ p.numero }}/{{ p.ano }}{% endif %}</td>
+      <td>{{ p.autoria or '' }}</td><td class="small">{{ p.fase or '' }}</td><td class="small">{{ (p.ementa or '')[:220] }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="muted">Sem pauta publicada a partir de hoje.</p>{% endif %}
+
+<h2>Emendas com pagamento (atualizadas no último dia)</h2>
+<table>
+  <tr><th>Emenda</th><th>Deputado</th><th>Beneficiário</th><th>Município</th><th class="n">Valor</th><th class="n">Empenhado</th><th class="n">Pago</th></tr>
+  {% for e in emendas_mov %}
+  <tr><td>{{ e.id }}</td><td>{{ e.deputado or '-' }}</td><td class="small">{{ e.beneficiario_nome or '' }}</td><td>{{ e.municipio or '' }}</td>
+      <td class="n">{{ e.valor_previsto|brl }}</td><td class="n">{{ e.valor_empenhado|brl }}</td><td class="n">{{ e.valor_pago|brl }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Saúde da coleta</h2>
+<table>
+  <tr><th>Fonte</th><th>Última execução (UTC)</th><th>Status</th><th class="n">Registros</th><th>Erro</th></tr>
+  {% for c in coletas %}
+  <tr><td>{{ c.coletor }}</td><td class="small">{{ c.inicio }}</td><td class="st-{{ c.status }}">{{ c.status }}</td>
+      <td class="n">{{ c.registros }}</td><td class="small">{{ c.erro }}</td></tr>
+  {% endfor %}
+</table>
+
+{% if nao_resolvidos %}
+<details><summary>Nomes de autores sem vínculo com deputado ({{ nao_resolvidos|length }}): resolver em deploy/apelidos.csv</summary>
+<table><tr><th>Nome na fonte</th><th>Fonte</th><th class="n">Ocorrências</th></tr>
+{% for n in nao_resolvidos %}<tr><td>{{ n.nome }}</td><td>{{ n.contexto }}</td><td class="n">{{ n.ocorrencias }}</td></tr>{% endfor %}
+</table></details>
+{% endif %}
+
+<h2>Lacunas conhecidas</h2>
+<ul class="small">{% for l in lacunas %}<li>{{ l }}</li>{% endfor %}</ul>
+</body>
+</html>

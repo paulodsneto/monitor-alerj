@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monitor ALERJ · alertas para verificação</title>
+<meta name="description" content="Cruzamento automático de dados públicos sobre os deputados estaduais do Rio de Janeiro: emendas, campanha, contratos, plenário e leis.">
+<script>
+  // tema escolhido (claro | escuro | sistema), aplicado antes de pintar a página
+  try { document.documentElement.dataset.tema = localStorage.getItem("tema") || "sistema"; } catch (e) { document.documentElement.dataset.tema = "sistema"; }
+</script>
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<a class="pular" href="#lista">Pular para os alertas</a>
+
+<header class="topo">
+  <div class="topo-in">
+    <div>
+      <h1>Monitor ALERJ</h1>
+      <p class="sub">Cruzamento diário de dados públicos sobre os deputados estaduais do Rio de Janeiro</p>
+    </div>
+    <div class="topo-acoes">
+      <span class="atualizado" id="atualizado">carregando…</span>
+      <div class="tema" role="group" aria-label="Tema da página">
+        <button type="button" data-tema="claro" aria-pressed="false" aria-label="Tema claro" title="Tema claro">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+        </button>
+        <button type="button" data-tema="escuro" aria-pressed="false" aria-label="Tema escuro" title="Tema escuro">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button type="button" data-tema="sistema" aria-pressed="false" aria-label="Seguir o tema do sistema" title="Seguir o tema do sistema">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+        </button>
+      </div>
+      <button class="btn icone faq-btn" id="abrir-faq" type="button" aria-label="Perguntas frequentes: como usar a plataforma" title="Perguntas frequentes: como usar a plataforma">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+        <span class="faq-sinal" aria-hidden="true"></span>
+      </button>
+      <button class="btn primario" id="abrir-consulta" type="button">Consultar e cruzar dados</button>
+    </div>
+  </div>
+</header>
+
+<main class="conteudo">
+  <section class="aviso" aria-label="Como ler esta página">
+    Cada alerta é um indício para verificação, gerado por uma regra automática que cruza bases públicas
+    (ALERJ, TSE, TCE-RJ, Receita Federal, CGU, Diário Oficial). Homônimos, atraso entre fontes e erros de cadastro
+    acontecem. Antes de tirar conclusões, confira a evidência na fonte original indicada em cada alerta.
+  </section>
+
+  <section class="cartoes" id="cartoes" aria-label="Resumo"></section>
+  <section class="painel-cartao" id="painel-cartao" hidden aria-live="polite"></section>
+
+  <section class="filtros" aria-label="Filtros">
+    <label class="campo largo">
+      <span>Buscar</span>
+      <input id="f-texto" type="search" placeholder="deputado, empresa, CNPJ, emenda…" autocomplete="off">
+    </label>
+    <label class="campo">
+      <span>Severidade</span>
+      <select id="f-sev"><option value="">Todas</option><option value="alta">Alta</option><option value="atencao">Atenção</option><option value="info">Informativo</option></select>
+    </label>
+    <label class="campo">
+      <span>Regra</span>
+      <select id="f-regra"><option value="">Todas</option></select>
+    </label>
+    <label class="campo">
+      <span>Deputado</span>
+      <select id="f-dep"><option value="">Todos</option></select>
+    </label>
+    <label class="campo">
+      <span>Partido</span>
+      <select id="f-partido"><option value="">Todos</option></select>
+    </label>
+    <label class="campo">
+      <span>Ordenar</span>
+      <select id="f-ordem"><option value="sev">Severidade</option><option value="recente">Mais recentes</option><option value="deputado">Deputado</option></select>
+    </label>
+  </section>
+
+  <p class="contagem" id="contagem" aria-live="polite"></p>
+  <section id="lista" class="lista" aria-label="Alertas"></section>
+  <div class="mais"><button class="btn" id="mais" type="button" hidden>Mostrar mais</button></div>
+
+  <section class="rodape-info">
+    <details>
+      <summary>Regras de cruzamento e política de publicação</summary>
+      <p class="pequeno">Regras <b>automáticas</b> juntam fatos objetivos sobre o deputado e pessoas jurídicas e são publicadas assim que geradas.
+        Regras <b>com revisão</b> dependem de casamento por nome de pessoa física (risco de homônimo) e só aparecem aqui depois de conferidas por uma pessoa.</p>
+      <div id="regras"></div>
+    </details>
+    <details>
+      <summary>Fontes e saúde da última coleta</summary>
+      <div id="fontes"></div>
+    </details>
+    <details>
+      <summary>O que estes dados não cobrem</summary>
+      <ul id="lacunas" class="pequeno"></ul>
+    </details>
+    <details>
+      <summary>Privacidade (LGPD)</summary>
+      <p class="pequeno">Só são publicados dados de deputados (agentes públicos) e de pessoas jurídicas. Pessoas físicas que aparecem nas fontes
+        (doadores, fornecedores, sócios, servidores, favorecidos) ficam sem nome e sem documento. Servidores de gabinete aparecem só em números agregados.</p>
+    </details>
+  </section>
+</main>
+
+<dialog id="consulta" class="modal" aria-labelledby="consulta-titulo">
+  <div class="modal-topo">
+    <h2 id="consulta-titulo">Consultar e cruzar dados</h2>
+    <button class="btn fechar" id="fechar-consulta" type="button" aria-label="Fechar">✕</button>
+  </div>
+  <nav class="abas" role="tablist">
+    <button role="tab" class="aba" data-aba="ficha" aria-selected="true">Ficha</button>
+    <button role="tab" class="aba" data-aba="prontos" aria-selected="false">Cruzamentos prontos</button>
+    <button role="tab" class="aba" data-aba="livre" aria-selected="false">Cruzar bases</button>
+    <button role="tab" class="aba" data-aba="sql" aria-selected="false">SQL</button>
+    <button role="tab" class="aba" data-aba="bases" aria-selected="false">Bases</button>
+  </nav>
+  <div class="motor" id="motor" role="status">O motor de consulta roda no seu navegador e baixa só as partes das bases que cada consulta usa.</div>
+
+  <section class="painel" data-painel="ficha">
+    <div class="linha-form">
+      <label class="campo"><span>Tipo</span>
+        <select id="ficha-tipo"><option value="deputado">Deputado</option><option value="cnpj">CNPJ</option><option value="municipio">Município</option></select>
+      </label>
+      <label class="campo largo" id="ficha-valor-rotulo"><span>Deputado</span>
+        <select id="ficha-dep"></select>
+        <input id="ficha-texto" type="text" hidden autocomplete="off">
+        <datalist id="lista-municipios"></datalist>
+      </label>
+      <button class="btn primario" id="ficha-ir" type="button">Abrir ficha</button>
+    </div>
+    <div id="ficha-saida"></div>
+  </section>
+
+  <section class="painel" data-painel="prontos" hidden>
+    <div class="linha-form">
+      <label class="campo largo"><span>Cruzamento</span><select id="pronto-id"></select></label>
+    </div>
+    <p class="pequeno" id="pronto-desc"></p>
+    <div class="linha-form" id="pronto-filtros">
+      <label class="campo" data-filtro="dep"><span>Deputado</span><select id="pronto-dep"></select></label>
+      <label class="campo" data-filtro="ano"><span>Ano</span><select id="pronto-ano"></select></label>
+      <label class="campo" data-filtro="mun"><span>Município</span><input id="pronto-mun" list="lista-municipios" autocomplete="off"></label>
+      <button class="btn primario" id="pronto-ir" type="button">Executar</button>
+    </div>
+    <div id="pronto-saida"></div>
+  </section>
+
+  <section class="painel" data-painel="livre" hidden>
+    <p class="pequeno">Escolha duas bases e a chave comum. O resultado mostra as linhas que aparecem nas duas.</p>
+    <div class="linha-form">
+      <label class="campo"><span>Base A</span><select id="livre-a"></select></label>
+      <label class="campo"><span>Base B</span><select id="livre-b"></select></label>
+      <label class="campo"><span>Cruzar por</span><select id="livre-chave"></select></label>
+      <label class="campo"><span>Mostrar</span>
+        <select id="livre-modo"><option value="resumo">Resumo por chave</option><option value="linhas">Linhas combinadas</option></select>
+      </label>
+      <label class="campo"><span>Filtrar deputado</span><select id="livre-dep"></select></label>
+      <button class="btn primario" id="livre-ir" type="button">Cruzar</button>
+    </div>
+    <details class="sql-gerado"><summary>SQL gerado</summary><pre id="livre-sql"></pre></details>
+    <div id="livre-saida"></div>
+  </section>
+
+  <section class="painel" data-painel="sql" hidden>
+    <p class="pequeno">Consulta livre (só leitura) em SQL do DuckDB. As bases são as tabelas listadas na aba Bases.</p>
+    <textarea id="sql-texto" rows="7" spellcheck="false">SELECT deputado, COUNT(*) AS emendas, SUM(valor_previsto) AS valor
+FROM emendas
+GROUP BY deputado
+ORDER BY valor DESC</textarea>
+    <div class="linha-form"><button class="btn primario" id="sql-ir" type="button">Executar</button></div>
+    <div id="sql-saida"></div>
+  </section>
+
+  <section class="painel" data-painel="bases" hidden>
+    <div id="bases-saida"></div>
+  </section>
+</dialog>
+
+<dialog id="faq" class="modal modal-faq" aria-labelledby="faq-titulo">
+  <div class="modal-topo">
+    <h2 id="faq-titulo">Perguntas frequentes</h2>
+    <button class="btn fechar" id="fechar-faq" type="button" aria-label="Fechar">✕</button>
+  </div>
+  <div class="faq-busca">
+    <label class="campo"><span>Procurar nas perguntas</span><input id="faq-filtro" type="search" placeholder="ex.: cruzar, CNPJ, município, SQL" autocomplete="off"></label>
+  </div>
+  <div class="painel faq" id="faq-corpo">
+
+    <h3>Primeiros passos</h3>
+    <details>
+      <summary>O que é o Monitor ALERJ?</summary>
+      <p>Uma plataforma que reúne, todos os dias, dados públicos sobre os deputados estaduais do Rio de Janeiro e cruza essas
+        informações entre si: emendas ao orçamento, projetos e leis, presença no plenário, gabinete, campanha eleitoral,
+        contratos públicos e cadastro de empresas.</p>
+      <p>Ela tem duas partes: a lista de <b>alertas</b>, nesta página, e a área <b>Consultar e cruzar dados</b>, onde você
+        investiga por conta própria.</p>
+    </details>
+    <details>
+      <summary>Preciso criar conta ou fazer login?</summary>
+      <p>Não. Os dados são públicos e tudo funciona direto no navegador.</p>
+    </details>
+    <details>
+      <summary>De onde vêm os dados?</summary>
+      <ul>
+        <li><b>ALERJ</b>: deputados, emendas impositivas (com beneficiário e execução), projetos, leis, pauta, faltas, servidores de gabinete e contratos da Assembleia.</li>
+        <li><b>TSE</b>: candidaturas, bens declarados, doações e despesas de campanha (2022 e 2026).</li>
+        <li><b>TCE-RJ</b>: contratos e compras do Estado, contratos dos municípios e pagamentos (empenhos) do Estado.</li>
+        <li><b>Receita Federal</b>: cadastro e sócios das empresas que aparecem nas outras bases.</li>
+        <li><b>CGU</b>: empresas sancionadas (CEIS e CNEP).</li>
+        <li><b>Diário Oficial do Estado</b>: atos do Poder Legislativo.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Com que frequência os dados são atualizados?</summary>
+      <p>A plataforma roda todo dia de manhã. Cada fonte é consultada no ritmo em que ela muda: emendas e pauta diariamente,
+        contratos a cada poucos dias, dados eleitorais quando o TSE publica algo novo. A data da última atualização fica no
+        topo da página. A situação de cada fonte está em <b>Fontes e saúde da última coleta</b>, no fim da página.</p>
+    </details>
+
+    <h3>Alertas</h3>
+    <details>
+      <summary>O que é um alerta?</summary>
+      <p>É um indício para verificação, gerado por uma regra automática de cruzamento de dados. Exemplo: a regra encontra
+        uma empresa que prestou serviço para a campanha de um deputado e que, depois da eleição, foi contratada pelo Estado.
+        O alerta mostra o fato encontrado e onde conferir.</p>
+      <p>A seção <b>Regras de cruzamento</b>, abaixo, explica como as regras funcionam e o que cada uma verifica.</p>
+    </details>
+    <details>
+      <summary>O que significam as severidades?</summary>
+      <ul>
+        <li><span class="sev alta">Alta</span> vínculo direto entre dinheiro público e o deputado ou um problema cadastral grave (ex.: beneficiário de emenda sancionado).</li>
+        <li><span class="sev atencao">Atenção</span> coincidência que merece olhar mais de perto (ex.: fornecedor de campanha com contratos públicos).</li>
+        <li><span class="sev info">Informativo</span> padrão que ajuda a entender a atuação do deputado (ex.: concentração de emendas num só beneficiário, faltas no mês).</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Como confiro um alerta?</summary>
+      <ol>
+        <li>Abra <b>Evidência e como verificar</b> no alerta: ali estão os números da emenda, do CNPJ, do contrato ou do processo.</li>
+        <li>Siga a orientação de "Como verificar": ela diz em qual portal oficial o dado pode ser conferido.</li>
+        <li>Use os botões <b>Investigar CNPJ</b> e <b>Ficha do deputado</b> para ver o contexto completo.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>Por que algumas regras quase não aparecem na lista?</summary>
+      <p>Regras que comparam nomes de pessoas (por exemplo, servidor do gabinete com o mesmo nome de um sócio de empresa)
+        podem confundir homônimos. Os alertas dessas regras só são publicados depois de conferidos por uma pessoa.</p>
+      <p>Clique no cartão <b>aguardando revisão humana</b> para ver quantos alertas de cada regra estão na fila, desde quando
+        e o motivo da revisão. Deputado e detalhes desses alertas só aparecem depois da conferência, porque até lá o
+        indício pode ser um homônimo.</p>
+    </details>
+    <details>
+      <summary>Como vejo quais deputados têm alertas?</summary>
+      <p>Clique no cartão <b>deputados com algum alerta</b>. Abre uma lista com cada deputado e a quantidade de alertas por
+        severidade. Clique num nome para filtrar a lista de alertas por ele. Os cartões de severidade (alta, atenção,
+        informativos) também filtram a lista com um clique.</p>
+    </details>
+    <details>
+      <summary>Como filtro e compartilho uma lista de alertas?</summary>
+      <p>Use os filtros acima da lista (busca, severidade, regra, deputado, partido). O endereço da página muda conforme os
+        filtros: copie e envie o link para quem quiser ver a mesma seleção.</p>
+    </details>
+
+    <h3>Regras de cruzamento</h3>
+    <details>
+      <summary>Como funciona a regra automática que gera um alerta?</summary>
+      <ol>
+        <li><b>Coleta.</b> Todo dia a plataforma baixa os dados públicos das fontes (ALERJ, TSE, TCE-RJ, Receita Federal, CGU, Diário Oficial) e guarda cada registro com a indicação de onde veio.</li>
+        <li><b>Ligação entre bases.</b> Os registros são ligados por identificadores que aparecem em mais de uma fonte: o <b>CNPJ</b> da empresa ou entidade, o <b>deputado</b>, o <b>município</b> e o <b>número da emenda</b>.</li>
+        <li><b>Regra.</b> Cada regra é uma condição fixa e escrita de antemão, sempre a mesma para todos os deputados. Por exemplo: "o mesmo CNPJ aparece como fornecedor da campanha do deputado e como beneficiário de uma emenda desse mesmo deputado".</li>
+        <li><b>Alerta.</b> Quando os dados atendem à condição, a regra gera um alerta com os fatos encontrados (números da emenda, do CNPJ, do contrato, valores e datas) e a indicação de onde conferir.</li>
+        <li><b>Atualização.</b> As regras rodam de novo a cada atualização. Se a fonte corrigir o dado e a condição deixar de existir, o alerta sai da lista.</li>
+      </ol>
+      <p>A regra não avalia intenção nem legalidade, e não usa inteligência artificial nem pontuação de risco. Ela só aponta que
+        uma combinação objetiva de fatos aconteceu nos dados publicados.</p>
+    </details>
+    <details>
+      <summary>O que um alerta não significa?</summary>
+      <p>Um alerta não é acusação nem prova de irregularidade. Muitas coincidências têm explicação legítima: uma fundação pública
+        pode receber emenda e ter contratos com o Estado; uma empresa regional pode atender a campanha e, depois, vencer uma
+        licitação; duas entidades podem dividir um endereço comercial.</p>
+      <p>Os dados também têm limites: <b>homônimos</b> (pessoas diferentes com o mesmo nome), <b>atraso entre fontes</b>
+        (uma base atualizada antes da outra) e <b>erros de cadastro</b> nos sistemas de origem. Por isso cada alerta traz a
+        evidência e o caminho para conferir na fonte original.</p>
+    </details>
+    <details>
+      <summary>Quando um alerta é publicado na hora e quando passa por revisão?</summary>
+      <p>Regras <b>automáticas</b> ligam fatos por identificadores objetivos (CNPJ, número da emenda, deputado) e só envolvem o
+        deputado e pessoas jurídicas: o alerta é publicado assim que gerado.</p>
+      <p>Regras <b>com revisão</b> comparam nomes de pessoas físicas, o que pode confundir homônimos: o alerta só aparece
+        depois que uma pessoa confere a evidência. Nesses casos o alerta mostra o selo "revisado por pessoa".</p>
+    </details>
+
+    <details data-regra="emenda_beneficiario_sancionado" data-severidade="alta" data-publicacao="automatica">
+      <summary>Regra: beneficiário de emenda sancionado</summary>
+      <p><span class="sev alta">Alta</span> · publicação automática</p>
+      <p><b>O que verifica:</b> o CNPJ que recebe uma emenda impositiva do deputado está no CEIS ou no CNEP (cadastros de
+        empresas punidas da CGU) com sanção em vigor, ou seja, sem data final ou com data final ainda não alcançada.</p>
+      <p><b>Fontes:</b> emendas da ALERJ e cadastros CEIS/CNEP da CGU.</p>
+      <p><b>Limitações:</b> a sanção pode ter alcance restrito (por exemplo, só a um órgão ou esfera) e não impedir
+        automaticamente o repasse. Confira o fundamento e o órgão sancionador.</p>
+    </details>
+    <details data-regra="emenda_beneficiario_inativo" data-severidade="alta" data-publicacao="automatica">
+      <summary>Regra: beneficiário de emenda com CNPJ não ativo</summary>
+      <p><span class="sev alta">Alta</span> · publicação automática</p>
+      <p><b>O que verifica:</b> a situação cadastral do CNPJ beneficiário na Receita Federal é diferente de "Ativa"
+        (baixada, suspensa, inapta ou nula).</p>
+      <p><b>Fontes:</b> emendas da ALERJ e cadastro de CNPJ da Receita Federal.</p>
+      <p><b>Limitações:</b> a situação é a da data da consulta à Receita, não a da data da emenda. Só vale para CNPJs que a
+        plataforma já consultou.</p>
+    </details>
+    <details data-regra="emenda_beneficiario_recem_aberto" data-severidade="atencao" data-publicacao="automatica">
+      <summary>Regra: beneficiário de emenda aberto há pouco tempo</summary>
+      <p><span class="sev atencao">Atenção</span> · publicação automática</p>
+      <p><b>O que verifica:</b> o CNPJ beneficiário foi aberto a partir de 1º de janeiro do ano anterior ao da emenda. Exemplo:
+        emenda de 2026 para uma entidade aberta em 2025 ou depois.</p>
+      <p><b>Fontes:</b> emendas da ALERJ e data de abertura na Receita Federal.</p>
+      <p><b>Não entra:</b> órgãos e fundos públicos (natureza jurídica de administração pública), que costumam ganhar CNPJ novo por motivos administrativos.</p>
+      <p><b>Limitações:</b> entidade nova não é, por si só, um problema. O alerta serve para checar se ela tem estrutura e histórico para executar o objeto da emenda.</p>
+    </details>
+    <details data-regra="fornecedor_campanha_beneficiario_emenda" data-severidade="alta" data-publicacao="automatica">
+      <summary>Regra: fornecedor da campanha recebe emenda do mesmo deputado</summary>
+      <p><span class="sev alta">Alta</span> · publicação automática</p>
+      <p><b>O que verifica:</b> o mesmo CNPJ aparece como fornecedor contratado pela campanha do deputado (eleição de 2022 ou
+        2026) e como beneficiário de uma emenda apresentada por esse mesmo deputado.</p>
+      <p><b>Fontes:</b> prestação de contas de campanha do TSE e emendas da ALERJ.</p>
+      <p><b>Limitações:</b> o alerta mostra os valores das duas pontas; a relação entre a campanha e a emenda precisa ser
+        avaliada caso a caso.</p>
+    </details>
+    <details data-regra="fornecedor_campanha_contratado_poder_publico" data-severidade="atencao" data-publicacao="automatica">
+      <summary>Regra: fornecedor da campanha contratado pelo poder público depois da eleição</summary>
+      <p><span class="sev atencao">Atenção</span> · publicação automática</p>
+      <p><b>O que verifica:</b> uma empresa que prestou serviço à campanha do deputado assinou contratos de pelo menos
+        R$ 10 mil com o Governo do Estado, com algum município fluminense ou com a ALERJ depois do dia da eleição
+        (2 de outubro de 2022 ou 4 de outubro de 2026). Gera um alerta por deputado, empresa e eleição, com a quantidade
+        e o total dos contratos.</p>
+      <p><b>Só entram fornecedores "exclusivos":</b> empresas que atenderam no máximo duas campanhas entre as monitoradas
+        (candidatos a deputado estadual no RJ eleitos ou suplentes). Isso deixa de fora fornecedores comuns a muitas
+        campanhas, como grandes gráficas e plataformas de anúncios.</p>
+      <p><b>Fontes:</b> prestação de contas de campanha do TSE e contratos do TCE-RJ (Estado e municípios) e da ALERJ.</p>
+      <p><b>Limitações:</b> o contrato não precisa ter relação com o deputado nem com o órgão em que ele atua. A regra
+        mostra a coincidência; o vínculo precisa ser verificado. Contratos do município do Rio não entram, porque a
+        capital não está na base do TCE-RJ.</p>
+    </details>
+    <details data-regra="concentracao_emendas_beneficiario" data-severidade="info" data-publicacao="automatica">
+      <summary>Regra: concentração de emendas num só beneficiário</summary>
+      <p><span class="sev info">Informativo</span> · publicação automática</p>
+      <p><b>O que verifica:</b> mais de 30% do valor total das emendas do deputado no ano vai para uma única entidade privada (um mesmo CNPJ).</p>
+      <p><b>Fontes:</b> emendas da ALERJ e cadastro de CNPJ da Receita Federal.</p>
+      <p><b>Não entra:</b> órgãos e fundos públicos (secretarias, fundos municipais de saúde e educação), para os quais concentrar recursos é comum.</p>
+      <p><b>Limitações:</b> concentração pode refletir uma prioridade legítima do mandato (por exemplo, um hospital filantrópico da região).</p>
+    </details>
+    <details data-regra="beneficiarios_mesmo_endereco" data-severidade="atencao" data-publicacao="automatica">
+      <summary>Regra: beneficiários de emenda no mesmo endereço</summary>
+      <p><span class="sev atencao">Atenção</span> · publicação automática</p>
+      <p><b>O que verifica:</b> dois ou mais CNPJs diferentes que recebem emendas (de qualquer deputado) têm exatamente o
+        mesmo endereço na Receita Federal (logradouro, número e bairro, no mesmo município).</p>
+      <p><b>Fontes:</b> emendas da ALERJ e cadastro de CNPJ da Receita Federal.</p>
+      <p><b>Limitações:</b> endereços compartilhados são comuns em salas comerciais, sedes de federações e escritórios de
+        contabilidade. O alerta aparece ligado a um dos deputados autores das emendas envolvidas; veja os CNPJs na evidência.</p>
+    </details>
+    <details data-regra="faltas_mes" data-severidade="info" data-publicacao="automatica">
+      <summary>Regra: faltas no mês</summary>
+      <p><span class="sev info">Informativo</span> · publicação automática</p>
+      <p><b>O que verifica:</b> o deputado teve 4 ou mais faltas em sessões deliberativas no mês, segundo o relatório mensal de presenças da ALERJ.</p>
+      <p><b>Fonte:</b> relatório de presenças publicado pela ALERJ.</p>
+      <p><b>Limitações:</b> o relatório não informa se a falta foi justificada (licença médica, missão oficial). A ALERJ publica o consolidado do mês, não a presença por sessão.</p>
+    </details>
+    <details data-regra="doador_socio_beneficiario_emenda" data-severidade="alta" data-publicacao="revisao">
+      <summary>Regra: doador da campanha é sócio de beneficiário de emenda</summary>
+      <p><span class="sev alta">Alta</span> · publicação com revisão</p>
+      <p><b>O que verifica:</b> uma pessoa que doou para a campanha do deputado tem o mesmo nome e os mesmos dígitos visíveis
+        do CPF (os seis do meio, como a Receita publica) de um sócio da entidade que recebe emenda desse mesmo deputado.</p>
+      <p><b>Fontes:</b> doações de campanha do TSE, quadro societário da Receita Federal e emendas da ALERJ.</p>
+      <p><b>Limitações:</b> nome e CPF parcial podem coincidir entre pessoas diferentes. Por isso só é publicado depois de
+        revisão, e o nome da pessoa física não aparece no site.</p>
+    </details>
+    <details data-regra="assessor_socio_beneficiario_emenda" data-severidade="atencao" data-publicacao="revisao">
+      <summary>Regra: servidor do gabinete com o mesmo nome de sócio de beneficiário</summary>
+      <p><span class="sev atencao">Atenção</span> · publicação com revisão</p>
+      <p><b>O que verifica:</b> o nome de um servidor lotado no gabinete do deputado é idêntico ao nome de um sócio da
+        entidade que recebe emenda desse mesmo deputado.</p>
+      <p><b>Fontes:</b> lista de servidores por gabinete da ALERJ (Resolução 178/2019), quadro societário da Receita Federal e emendas da ALERJ.</p>
+      <p><b>Limitações:</b> a comparação é só pelo nome, sem documento. Homônimos são o principal risco, por isso só é publicado depois de revisão.</p>
+    </details>
+    <details data-regra="assessor_fornecedor_campanha" data-severidade="info" data-publicacao="revisao">
+      <summary>Regra: servidor do gabinete ligado a fornecedor da campanha</summary>
+      <p><span class="sev info">Informativo</span> · publicação com revisão</p>
+      <p><b>O que verifica:</b> um servidor do gabinete tem o mesmo nome de uma pessoa que prestou serviço à campanha do
+        deputado, ou de um sócio de empresa que prestou esse serviço.</p>
+      <p><b>Fontes:</b> lista de servidores por gabinete da ALERJ e despesas de campanha do TSE.</p>
+      <p><b>Limitações:</b> trabalhar na campanha e depois no gabinete é comum e permitido. A comparação é só pelo nome; só é publicado depois de revisão.</p>
+    </details>
+
+    <h3>Consultar e cruzar dados</h3>
+    <details>
+      <summary>Como vejo tudo sobre um deputado, uma empresa ou um município?</summary>
+      <p>Em <b>Consultar e cruzar dados</b>, aba <b>Ficha</b>, escolha o tipo e o valor. A ficha junta todas as bases de uma vez:</p>
+      <ul>
+        <li><b>Deputado</b>: emendas (e por município), proposições, pauta, faltas, campanha, gabinete, bens e alertas.</li>
+        <li><b>CNPJ</b>: cadastro, sócios, emendas recebidas, contratos, pagamentos do Estado, campanha e sanções.</li>
+        <li><b>Município</b>: emendas destinadas, deputados que mais destinam e maiores fornecedores locais.</li>
+      </ul>
+      <p>Dentro de qualquer tabela, clique num CNPJ para abrir a ficha dele.</p>
+      <button class="btn peq" type="button" data-experimentar="ficha:municipio">Experimentar: ficha de um município</button>
+    </details>
+    <details>
+      <summary>O que são os cruzamentos prontos?</summary>
+      <p>Perguntas frequentes já montadas, que você filtra por deputado, ano ou município:</p>
+      <ul>
+        <li>Quem recebe emenda e também tem contrato público?</li>
+        <li>Quem recebe emenda e também recebe outros pagamentos do Estado?</li>
+        <li>Quais fornecedores de campanha depois receberam dinheiro público?</li>
+        <li>Qual a situação cadastral (abertura, situação na Receita, sanções) de quem recebe emenda?</li>
+        <li>Quanto cada município recebe em emendas e quanto contrata?</li>
+        <li>Como os deputados se comparam (projetos, leis, faltas, emendas, gabinete, alertas)?</li>
+      </ul>
+      <button class="btn peq" type="button" data-experimentar="prontos:emenda_x_contratos">Experimentar: emenda × contratos</button>
+    </details>
+    <details>
+      <summary>Como cruzo duas bases por conta própria?</summary>
+      <ol>
+        <li>Abra a aba <b>Cruzar bases</b>.</li>
+        <li>Escolha a <b>Base A</b> e a <b>Base B</b>. Exemplo: <i>Emendas impositivas</i> e <i>Contratos públicos</i>.</li>
+        <li>Em <b>Cruzar por</b>, escolha a chave que as duas bases têm em comum. Neste exemplo, <b>CNPJ</b>.</li>
+        <li>Em <b>Mostrar</b>, use <b>Resumo por chave</b> para ver quantas vezes cada CNPJ aparece em cada base, ou <b>Linhas combinadas</b> para ver os registros lado a lado.</li>
+        <li>Se quiser, filtre por um deputado e clique em <b>Cruzar</b>.</li>
+      </ol>
+      <p>O resultado mostra só o que aparece nas duas bases. O SQL usado fica disponível em <b>SQL gerado</b>, para quem quiser adaptar.</p>
+      <button class="btn peq" type="button" data-experimentar="livre:emendas,contratos,cnpj">Experimentar: emendas × contratos por CNPJ</button>
+    </details>
+    <details>
+      <summary>Quais chaves posso usar para cruzar?</summary>
+      <ul>
+        <li><b>Deputado</b>: emendas, proposições, pauta, faltas, gabinetes, campanha, bens e alertas.</li>
+        <li><b>CNPJ</b>: emendas (beneficiário), contratos, pagamentos do Estado, campanha (doador e fornecedor), sanções, cadastro e sócios.</li>
+        <li><b>Município</b>: emendas, contratos e cadastro de empresas.</li>
+        <li><b>Emenda</b>: emendas e empenhos de cada emenda.</li>
+      </ul>
+      <p>A aba <b>Bases</b> mostra, para cada base, as chaves e as colunas disponíveis.</p>
+    </details>
+    <details>
+      <summary>Que perguntas dá para responder? (receitas)</summary>
+      <ul class="receitas">
+        <li><b>Uma empresa que recebe emenda está sancionada?</b> Cruzamentos prontos, <i>Situação cadastral dos beneficiários de emenda</i> (coluna "sancoes"), ou a ficha do CNPJ, seção Sanções.</li>
+        <li><b>O fornecedor da campanha virou fornecedor do governo?</b> Cruzamentos prontos, <i>Fornecedores de campanha que depois receberam dinheiro público</i>, filtrando o deputado.</li>
+        <li><b>Para onde vai o dinheiro das emendas de um deputado?</b> Ficha do deputado, seções Emendas e Emendas por município. Compare valor previsto com valor pago.</li>
+        <li><b>Quem mais destina emendas para a minha cidade?</b> Ficha do município, seção Deputados que mais destinam.</li>
+        <li><b>A entidade que recebeu a emenda é nova?</b> Situação cadastral dos beneficiários: veja a data de abertura frente ao ano da emenda.</li>
+        <li><b>O beneficiário recebe outros pagamentos do Estado?</b> Cruzamentos prontos, <i>Beneficiários de emenda que recebem outros pagamentos do Estado</i>.</li>
+      </ul>
+    </details>
+    <details>
+      <summary>Como uso a aba SQL?</summary>
+      <p>Para consultas que os cruzamentos prontos não cobrem. Escreva uma única consulta <code>SELECT</code> (ou <code>WITH</code>)
+        usando os nomes de tabela da aba <b>Bases</b> e execute com o botão ou <kbd>Ctrl</kbd>+<kbd>Enter</kbd>. Exemplos:</p>
+      <p class="pequeno">Valor e pagamento das emendas por deputado no ano:</p>
+      <pre data-sql>SELECT deputado, COUNT(*) AS emendas, SUM(valor_previsto) AS valor, SUM(valor_pago) AS pago
+FROM emendas
+WHERE ano = 2026
+GROUP BY deputado
+ORDER BY valor DESC</pre>
+      <p class="pequeno">Beneficiários de emenda que aparecem em mais de um contrato público:</p>
+      <pre data-sql>SELECT e.beneficiario_nome, e.beneficiario_doc, COUNT(DISTINCT c.id) AS contratos, SUM(DISTINCT c.valor) AS valor_contratos
+FROM emendas e
+JOIN contratos c ON c.fornecedor_doc = e.beneficiario_doc
+GROUP BY ALL
+HAVING COUNT(DISTINCT c.id) > 1
+ORDER BY contratos DESC</pre>
+      <p class="pequeno">Empresas pagas por mais de uma campanha:</p>
+      <pre data-sql>SELECT fornecedor_nome, fornecedor_doc, COUNT(DISTINCT deputado_id) AS deputados, SUM(valor) AS valor
+FROM campanha_despesas
+WHERE fornecedor_doc IS NOT NULL
+GROUP BY ALL
+HAVING COUNT(DISTINCT deputado_id) > 1
+ORDER BY deputados DESC, valor DESC</pre>
+      <button class="btn peq" type="button" data-experimentar="sql">Experimentar: abrir a aba SQL</button>
+    </details>
+    <details>
+      <summary>Posso baixar os dados?</summary>
+      <p>Sim. Todo resultado tem o botão <b>Baixar CSV</b> (abre no Excel ou no LibreOffice). As bases completas também ficam
+        disponíveis em formato Parquet no endereço <code>dados/&lt;base&gt;.parquet</code> deste site (por exemplo,
+        <code>dados/emendas.parquet</code>).</p>
+    </details>
+    <details>
+      <summary>Por que a primeira consulta demora alguns segundos?</summary>
+      <p>Na primeira vez, o navegador baixa o motor de consulta (cerca de 7 MB). Depois disso, as consultas costumam levar
+        menos de um segundo, porque só a parte das bases que cada consulta usa é baixada.</p>
+    </details>
+
+    <h3>Privacidade e limites</h3>
+    <details>
+      <summary>Por que alguns nomes aparecem como "Pessoa física"?</summary>
+      <p>Para proteger dados pessoais (LGPD), a plataforma só identifica deputados e empresas. Doadores, fornecedores,
+        sócios e favorecidos que são pessoas físicas aparecem sem nome e sem documento. Servidores de gabinete aparecem
+        só em números agregados.</p>
+    </details>
+    <details>
+      <summary>O que estes dados não cobrem?</summary>
+      <p>A lista atualizada está em <b>O que estes dados não cobrem</b>, no fim da página. Entre os principais pontos: a ALERJ
+        não publica o voto de cada deputado nas votações e a verba de gabinete ainda não é coletada.</p>
+    </details>
+    <details>
+      <summary>Encontrei um dado errado. O que faço?</summary>
+      <p>Confira primeiro na fonte oficial indicada no alerta ou na ficha: a plataforma reproduz o que os órgãos publicam.
+        Se o erro estiver aqui e não na fonte, abra uma issue no repositório do projeto com o link da página e o que está errado.</p>
+    </details>
+  </div>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

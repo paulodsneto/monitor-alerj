@@ -1,0 +1,14 @@
+[Unit]
+Description=Monitor ALERJ - coleta diária, regras e relatório
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/monitor-alerj
+ExecStart=%h/monitor-alerj/.venv/bin/monitor-alerj diario
+# teto de execução: uma fonte travada não segura o job para sempre
+TimeoutStartSec=3h
+Nice=10
+StandardOutput=append:%h/monitor-alerj/data/diario.log
+StandardError=append:%h/monitor-alerj/data/diario.log

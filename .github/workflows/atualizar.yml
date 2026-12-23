@@ -1,0 +1,68 @@
+# Atualização diária: coleta -> regras -> exportação pública -> GitHub Pages.
+# Custo: zero em repositório público (Actions e Pages gratuitos). Ver README, "Manter atualizado".
+name: Atualizar dados
+
+on:
+  schedule:
+    - cron: "30 9 * * *"      # 06:30 em Brasília
+  workflow_dispatch:
+    inputs:
+      forcar:
+        description: "Ignorar o intervalo mínimo das fontes"
+        type: boolean
+        default: false
+
+concurrency:
+  group: atualizar-dados
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # release com o estado cifrado
+  pages: write
+  id-token: write
+  issues: write     # abre issue quando falhar
+
+jobs:
+  atualizar:
+    # Se os sites do governo bloquearem os IPs do GitHub, crie a variável de repositório
+    # RUNNER=self-hosted e registre um runner próprio (ex.: a máquina local ou uma VM no Brasil).
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ESTADO_CHAVE: ${{ secrets.ESTADO_CHAVE }}
+      MONITOR_ALERJ_ARQUIVAR: "0"            # runner efêmero: não guarda bruto
+      MONITOR_ALERJ_EXPORTAR: site/dados
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Dependências
+        run: |
+          sudo apt-get install -y --no-install-recommends zstd >/dev/null || true
+          pip install -e .
+      - name: Restaurar banco (cifrado)
+        run: scripts/estado.sh baixar
+      - name: Coletar, cruzar e exportar
+        run: |
+          if [ "${{ inputs.forcar }}" = "true" ]; then monitor-alerj coletar --forcar || true; fi
+          monitor-alerj diario || echo "::warning::alguma fonte falhou; detalhes em site/dados/meta.json"
+      - name: Salvar banco (cifrado)
+        if: always()
+        run: scripts/estado.sh subir
+      - name: Testes dos dados publicados
+        run: pip install pytest >/dev/null && pytest -q tests
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Publicar no GitHub Pages
+        uses: actions/deploy-pages@v4
+      - name: Avisar falha
+        if: failure()
+        run: |
+          gh label create falha-coleta --color B60205 --force >/dev/null 2>&1 || true
+          gh issue list --label falha-coleta --state open --json number -q '.[0].number' | grep -q . ||
+          gh issue create --label falha-coleta --title "Falha na atualização diária" \
+            --body "Execução: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

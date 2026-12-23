@@ -1,0 +1,38 @@
+{
+  "title": "Monitor ALERJ",
+  "description": "Auditoria cívica dos deputados estaduais do RJ. Alertas são indícios para verificação, não conclusões.",
+  "databases": {
+    "monitor": {
+      "queries": {
+        "alertas_abertos": {
+          "title": "Alertas abertos por severidade",
+          "sql": "select a.severidade, a.regra, d.nome as deputado, d.partido, a.titulo, a.detalhe, a.primeiro_em, a.status, a.id from alerta a left join deputado d on d.id = a.deputado_id where a.status in ('novo','em_analise') and (:severidade = '' or a.severidade = :severidade) order by case a.severidade when 'alta' then 0 when 'atencao' then 1 else 2 end, a.primeiro_em desc"
+        },
+        "perfil_deputado": {
+          "title": "Perfil de um deputado (busque pelo nome)",
+          "sql": "select d.id, d.nome, d.partido, d.situacao, d.email, (select count(*) from emenda e where e.deputado_id=d.id) as emendas, (select sum(valor_previsto) from emenda e where e.deputado_id=d.id) as valor_emendas, (select sum(valor_pago) from emenda e where e.deputado_id=d.id) as pago, (select count(*) from proposicao_autor pa where pa.deputado_id=d.id) as proposicoes, (select sum(faltas) from falta_mensal f where f.deputado_id=d.id) as faltas, (select count(*) from servidor_gabinete s where s.deputado_id=d.id) as servidores, (select count(*) from campanha_receita r where r.deputado_id=d.id) as doacoes, (select sum(valor) from campanha_receita r where r.deputado_id=d.id) as total_doado, (select count(*) from alerta a where a.deputado_id=d.id and a.status<>'descartado') as alertas from deputado d where d.nome like '%' || :nome || '%'"
+        },
+        "emendas_do_deputado": {
+          "title": "Emendas de um deputado: destino e execução",
+          "sql": "select e.id, e.ano, e.objeto, e.beneficiario_nome, e.beneficiario_doc, e.municipio, e.valor_previsto, e.valor_empenhado, e.valor_pago, e.processo_sei, e.situacao, emp.data_abertura, emp.situacao as situacao_cnpj from emenda e join deputado d on d.id = e.deputado_id left join empresa emp on emp.cnpj = e.beneficiario_doc where d.nome like '%' || :nome || '%' order by e.ano desc, e.valor_previsto desc"
+        },
+        "beneficiario": {
+          "title": "Tudo sobre um CNPJ: emendas, contratos, campanha, sanções, sócios",
+          "sql": "select 'emenda' as onde, e.id as ref, d.nome as deputado, e.valor_previsto as valor, e.objeto as descricao from emenda e left join deputado d on d.id=e.deputado_id where e.beneficiario_doc = :cnpj union all select 'contrato ' || c.esfera, c.id, null, c.valor, c.orgao_nome || ': ' || c.objeto from contratacao c where c.fornecedor_doc = :cnpj union all select 'fornecedor campanha ' || x.ano_eleicao, x.id, d.nome, x.valor, x.descricao from campanha_despesa x left join deputado d on d.id=x.deputado_id where x.fornecedor_doc = :cnpj union all select 'doador campanha ' || r.ano_eleicao, r.id, d.nome, r.valor, r.origem from campanha_receita r left join deputado d on d.id=r.deputado_id where r.doador_doc = :cnpj union all select 'sancao ' || s.cadastro, s.id, null, null, s.orgao || ' ' || s.inicio || ' a ' || s.fim from sancao s where s.doc = :cnpj union all select 'empenho estado', p.id, null, p.pago, p.orgao_nome || ' ' || p.ano || '/' || p.mes from empenho_estado p where p.favorecido_doc = :cnpj union all select 'socio', so.nome, null, null, so.qualificacao || ' desde ' || so.desde from empresa_socio so where so.cnpj = :cnpj"
+        },
+        "busca_doerj": {
+          "title": "Busca no Diário Oficial coletado (texto completo)",
+          "sql": "select a.data, a.parte, a.orgao, a.tipo, snippet(doerj_ato_fts, 0, '[', ']', ' … ', 30) as trecho, a.id_materia from doerj_ato_fts join doerj_ato a on a.rowid = doerj_ato_fts.rowid where doerj_ato_fts match :termos order by a.data desc limit 200"
+        },
+        "atividade_legislativa": {
+          "title": "Produção legislativa por deputado",
+          "sql": "select d.nome, d.partido, sum(p.tipo='PL') as pl, sum(p.tipo in ('PLC','PEC')) as plc_pec, sum(p.tipo in ('LEI','LC')) as leis, sum(p.tipo='REQINF') as req_informacao, sum(p.tipo='IND') as indicacoes, sum(p.tipo='PR') as resolucoes from deputado d left join proposicao_autor pa on pa.deputado_id=d.id left join proposicao p on p.id=pa.proposicao_id where d.situacao='exercicio' group by d.id order by leis desc, pl desc"
+        },
+        "saude_coleta": {
+          "title": "Últimas execuções por fonte",
+          "sql": "select e.coletor, e.inicio, e.fim, e.status, e.registros, e.erro from coleta_execucao e join (select coletor, max(id) id from coleta_execucao group by coletor) u using (id) order by e.status <> 'erro', e.coletor"
+        }
+      }
+    }
+  }
+}

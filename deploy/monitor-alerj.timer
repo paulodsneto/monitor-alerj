@@ -1,0 +1,11 @@
+[Unit]
+Description=Monitor ALERJ - todo dia às 06:30 (horário local)
+
+[Timer]
+OnCalendar=*-*-* 06:30:00
+# se a máquina/WSL estava desligada no horário, roda assim que voltar
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target
