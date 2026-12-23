@@ -27,6 +27,9 @@ jobs:
     # Se os sites do governo bloquearem os IPs do GitHub, crie a variável de repositório
     # RUNNER=self-hosted e registre um runner próprio (ex.: a máquina local ou uma VM no Brasil).
     runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     timeout-minutes: 180
     env:
       GH_TOKEN: ${{ github.token }}
@@ -54,10 +57,13 @@ jobs:
         run: scripts/estado.sh subir
       - name: Testes dos dados publicados
         run: pip install pytest >/dev/null && pytest -q tests
-      - uses: actions/upload-pages-artifact@v3
+      - name: Verificar saída do site
+        run: ls -la site site/dados
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: site
-      - name: Publicar no GitHub Pages
+      - id: deployment
+        name: Publicar no GitHub Pages
         uses: actions/deploy-pages@v4
       - name: Avisar falha
         if: failure()
